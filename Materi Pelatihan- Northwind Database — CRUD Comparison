@@ -1,0 +1,2536 @@
+# Materi Pelatihan: Northwind Database — CRUD Comparison
+## MySQL · MongoDB · Elasticsearch
+
+**Database:** `northwind` | **Tanggal:** 2026-05-01
+**Tools:** DBeaver / SQLyog · MongoDB Shell (mongosh) · Postman
+
+---
+
+## Installasi & Tools
+
+### Mysql
+- DBeaver: GUI universal untuk mengelola MySQL dan banyak database lainnya - https://dbeaver.io/download/
+- SQLyog Community: alat manajemen MySQL khusus untuk query, import/export, dan debugging - https://github.com/webyog/sqlyog-community/wiki/Downloads
+
+
+
+### Mongodb
+- MongoDB Shell (mongosh): antarmuka baris perintah resmi untuk bekerja dengan MongoDB
+https://www.mongodb.com/try/download/shell
+
+### Elasticsearch
+- Elasticvue: GUI untuk menjelajah indeks, dokumen, dan kueri Elasticsearch
+https://elasticvue.com/installation/
+- Elasticsearch: https://plugins.jetbrains.com/plugin/14512-elasticsearch
+
+**Database:** `northwind` | **Tanggal:** 2026-05-01
+**Tools:** DBeaver / SQLyog · MongoDB Shell (mongosh) · Postman
+
+---
+
+## Daftar Isi
+
+1. [Skema Northwind — Products & Relasi](#1-skema-northwind--products--relasi)
+2. [DDL — CREATE TABLE MySQL](#2-ddl--create-table-mysql-northwind-asli)
+3. [Buat Collection di MongoDB Shell (mongosh)](#3-buat-collection-di-mongodb-shell-mongosh)
+4. [Buat Index di Elasticsearch via Postman](#4-buat-index-di-elasticsearch-via-postman)
+5. [INSERT — Memasukkan Data](#5-insert--memasukkan-data)
+6. [SELECT + WHERE — Membaca Data](#6-select--where--membaca-data)
+   - [7.7 Pencarian Produk berdasarkan Supplier (E-Commerce Style)](#77-pencarian-produk-berdasarkan-supplier-e-commerce-style)
+   - [7.8 Pencarian Orders + Order Details (Denormalized)](#78-pencarian-orders--order-details-denormalized--mongodb--elasticsearch)
+7. [UPDATE — Memperbarui Data](#7-update--memperbarui-data)
+8. [DELETE — Menghapus Data](#8-delete--menghapus-data)
+9. [Tabel Referensi Operator WHERE](#9-tabel-referensi-operator-where)
+
+---
+
+## 1. Skema Northwind — Products & Relasi
+
+### Diagram Relasi
+
+```
+suppliers
+  └──► products ──► order_details ──► orders ──► customers
+                         │                │
+                  order_details_status  orders_status
+```
+
+### Tabel Fokus & Kolomnya
+
+**`products`**
+
+| Kolom | Tipe MySQL | Keterangan |
+|-------|-----------|------------|
+| `id` | INT PK AUTO_INCREMENT | |
+| `product_code` | VARCHAR(25) | Contoh: `NWTB-1` |
+| `product_name` | VARCHAR(50) | Contoh: `Northwind Traders Chai` |
+| `description` | LONGTEXT | |
+| `standard_cost` | DECIMAL(19,4) | Harga beli |
+| `list_price` | DECIMAL(19,4) | Harga jual |
+| `reorder_level` | INT | Ambang batas reorder |
+| `target_level` | INT | Target stok |
+| `quantity_per_unit` | VARCHAR(50) | Contoh: `10 boxes x 20 bags` |
+| `discontinued` | TINYINT(1) | 0 = aktif, 1 = dihentikan |
+| `minimum_reorder_quantity` | INT | |
+| `category` | VARCHAR(50) | Contoh: `Beverages` |
+| `supplier_ids` | LONGTEXT | Format: `"4"` atau `"2;6"` |
+
+**`suppliers`**
+
+| Kolom | Tipe | Keterangan |
+|-------|------|------------|
+| `id` | INT PK | |
+| `company` | VARCHAR(50) | Contoh: `Supplier A` |
+| `last_name` | VARCHAR(50) | |
+| `first_name` | VARCHAR(50) | |
+| `email_address` | VARCHAR(50) | |
+| `business_phone` | VARCHAR(25) | |
+| `city` | VARCHAR(50) | |
+| `country_region` | VARCHAR(50) | |
+
+**`customers`**
+
+| Kolom | Tipe | Keterangan |
+|-------|------|------------|
+| `id` | INT PK | |
+| `company` | VARCHAR(50) | Contoh: `Company A` |
+| `last_name` | VARCHAR(50) | |
+| `first_name` | VARCHAR(50) | |
+| `email_address` | VARCHAR(50) | |
+| `city` | VARCHAR(50) | Contoh: `Seattle` |
+| `country_region` | VARCHAR(50) | Contoh: `USA` |
+
+**`orders`**
+
+| Kolom | Tipe | Keterangan |
+|-------|------|------------|
+| `id` | INT PK | |
+| `customer_id` | INT FK | → customers.id |
+| `employee_id` | INT FK | → employees.id |
+| `order_date` | DATETIME | |
+| `shipped_date` | DATETIME | |
+| `ship_name` | VARCHAR(50) | |
+| `ship_city` | VARCHAR(50) | |
+| `ship_country_region` | VARCHAR(50) | |
+| `shipping_fee` | DECIMAL(19,4) | |
+| `status_id` | TINYINT | 0=New 1=Invoiced 2=Shipped 3=Closed |
+
+**`order_details`**
+
+| Kolom | Tipe | Keterangan |
+|-------|------|------------|
+| `id` | INT PK | |
+| `order_id` | INT FK | → orders.id |
+| `product_id` | INT FK | → products.id |
+| `quantity` | DECIMAL(18,4) | |
+| `unit_price` | DECIMAL(19,4) | |
+| `discount` | DOUBLE | 0.0 – 1.0 |
+| `status_id` | INT | 0=None 1=Allocated 2=Invoiced 3=Shipped |
+
+---
+
+## 2. DDL — CREATE TABLE MySQL (Northwind Asli)
+
+> Jalankan di **DBeaver / SQLyog** setelah memilih database `northwind`.
+
+### Tabel Lookup (buat dulu karena direferensi FK)
+
+```sql
+-- Status pesanan
+CREATE TABLE `orders_status` (
+  `id`          tinyint(4)  NOT NULL,
+  `status_name` varchar(50) NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
+
+INSERT INTO `orders_status` VALUES (0,'New'),(1,'Invoiced'),(2,'Shipped'),(3,'Closed');
+
+-- Status item pesanan
+CREATE TABLE `order_details_status` (
+  `id`          int(11)     NOT NULL,
+  `status_name` varchar(50) NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
+
+INSERT INTO `order_details_status` VALUES (0,'None'),(1,'Allocated'),(2,'Invoiced'),(3,'Shipped'),(4,'On Order'),(5,'No Stock');
+```
+
+---
+
+### `suppliers`
+
+```sql
+CREATE TABLE `suppliers` (
+  `id`              int(11)      NOT NULL AUTO_INCREMENT,
+  `company`         varchar(50)  DEFAULT NULL,
+  `last_name`       varchar(50)  DEFAULT NULL,
+  `first_name`      varchar(50)  DEFAULT NULL,
+  `email_address`   varchar(50)  DEFAULT NULL,
+  `job_title`       varchar(50)  DEFAULT NULL,
+  `business_phone`  varchar(25)  DEFAULT NULL,
+  `home_phone`      varchar(25)  DEFAULT NULL,
+  `mobile_phone`    varchar(25)  DEFAULT NULL,
+  `fax_number`      varchar(25)  DEFAULT NULL,
+  `address`         longtext     DEFAULT NULL,
+  `city`            varchar(50)  DEFAULT NULL,
+  `state_province`  varchar(50)  DEFAULT NULL,
+  `zip_postal_code` varchar(15)  DEFAULT NULL,
+  `country_region`  varchar(50)  DEFAULT NULL,
+  `web_page`        longtext     DEFAULT NULL,
+  `notes`           longtext     DEFAULT NULL,
+  `attachments`     longblob     DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `city`            (`city`),
+  KEY `company`         (`company`),
+  KEY `first_name`      (`first_name`),
+  KEY `last_name`       (`last_name`),
+  KEY `zip_postal_code` (`zip_postal_code`),
+  KEY `state_province`  (`state_province`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
+```
+
+---
+
+### `customers`
+
+```sql
+CREATE TABLE `customers` (
+  `id`              int(11)      NOT NULL AUTO_INCREMENT,
+  `company`         varchar(50)  DEFAULT NULL,
+  `last_name`       varchar(50)  DEFAULT NULL,
+  `first_name`      varchar(50)  DEFAULT NULL,
+  `email_address`   varchar(50)  DEFAULT NULL,
+  `job_title`       varchar(50)  DEFAULT NULL,
+  `business_phone`  varchar(25)  DEFAULT NULL,
+  `home_phone`      varchar(25)  DEFAULT NULL,
+  `mobile_phone`    varchar(25)  DEFAULT NULL,
+  `fax_number`      varchar(25)  DEFAULT NULL,
+  `address`         longtext     DEFAULT NULL,
+  `city`            varchar(50)  DEFAULT NULL,
+  `state_province`  varchar(50)  DEFAULT NULL,
+  `zip_postal_code` varchar(15)  DEFAULT NULL,
+  `country_region`  varchar(50)  DEFAULT NULL,
+  `web_page`        longtext     DEFAULT NULL,
+  `notes`           longtext     DEFAULT NULL,
+  `attachments`     longblob     DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `city`            (`city`),
+  KEY `company`         (`company`),
+  KEY `first_name`      (`first_name`),
+  KEY `last_name`       (`last_name`),
+  KEY `zip_postal_code` (`zip_postal_code`),
+  KEY `state_province`  (`state_province`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
+```
+
+---
+
+### `employees`
+
+```sql
+CREATE TABLE `employees` (
+  `id`         int(11)      NOT NULL AUTO_INCREMENT,
+  `last_name`  varchar(50)  DEFAULT NULL,
+  `first_name` varchar(50)  DEFAULT NULL,
+  `job_title`  varchar(50)  DEFAULT NULL,
+  `email_address` varchar(50) DEFAULT NULL,
+  `business_phone` varchar(25) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
+
+INSERT INTO `employees` (last_name, first_name, job_title, email_address, business_phone)
+VALUES
+  ('Freehafer', 'Nancy',   'Sales Representative', 'nancy@northwind.com',   '(123) 555-0201'),
+  ('Cencini',   'Andrew',  'Sales Representative', 'andrew@northwind.com',  '(123) 555-0202'),
+  ('Kotas',     'Jan',     'Sales Representative', 'jan@northwind.com',     '(123) 555-0203');
+```
+
+---
+
+### `products`
+
+```sql
+CREATE TABLE `products` (
+  `supplier_ids`            longtext       DEFAULT NULL,
+  `id`                      int(11)        NOT NULL AUTO_INCREMENT,
+  `product_code`            varchar(25)    DEFAULT NULL,
+  `product_name`            varchar(50)    DEFAULT NULL,
+  `description`             longtext       DEFAULT NULL,
+  `standard_cost`           decimal(19,4)  DEFAULT 0.0000,
+  `list_price`              decimal(19,4)  NOT NULL DEFAULT 0.0000,
+  `reorder_level`           int(11)        DEFAULT NULL,
+  `target_level`            int(11)        DEFAULT NULL,
+  `quantity_per_unit`       varchar(50)    DEFAULT NULL,
+  `discontinued`            tinyint(1)     NOT NULL DEFAULT 0,
+  `minimum_reorder_quantity` int(11)       DEFAULT NULL,
+  `category`                varchar(50)    DEFAULT NULL,
+  `attachments`             longblob       DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `product_code` (`product_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
+```
+
+---
+
+### `orders`
+
+> Membutuhkan tabel `customers`, `employees`, `shippers`, `orders_status`, `orders_tax_status` sudah ada.  
+> Untuk latihan minimal, buat dulu `customers` dan `orders_status`.
+
+```sql
+CREATE TABLE `orders` (
+  `id`                   int(11)       NOT NULL AUTO_INCREMENT,
+  `employee_id`          int(11)       DEFAULT NULL,
+  `customer_id`          int(11)       DEFAULT NULL,
+  `order_date`           datetime      DEFAULT NULL,
+  `shipped_date`         datetime      DEFAULT NULL,
+  `shipper_id`           int(11)       DEFAULT NULL,
+  `ship_name`            varchar(50)   DEFAULT NULL,
+  `ship_address`         longtext      DEFAULT NULL,
+  `ship_city`            varchar(50)   DEFAULT NULL,
+  `ship_state_province`  varchar(50)   DEFAULT NULL,
+  `ship_zip_postal_code` varchar(50)   DEFAULT NULL,
+  `ship_country_region`  varchar(50)   DEFAULT NULL,
+  `shipping_fee`         decimal(19,4) DEFAULT 0.0000,
+  `taxes`                decimal(19,4) DEFAULT 0.0000,
+  `payment_type`         varchar(50)   DEFAULT NULL,
+  `paid_date`            datetime      DEFAULT NULL,
+  `notes`                longtext      DEFAULT NULL,
+  `tax_rate`             double        DEFAULT 0,
+  `tax_status_id`        tinyint(4)    DEFAULT NULL,
+  `status_id`            tinyint(4)    DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `customer_id`           (`customer_id`),
+  KEY `employee_id`           (`employee_id`),
+  KEY `id`                    (`id`),
+  KEY `shipper_id`            (`shipper_id`),
+  KEY `tax_status`            (`tax_status_id`),
+  KEY `ship_zip_postal_code`  (`ship_zip_postal_code`),
+  KEY `fk_orders_orders_status` (`status_id`),
+  CONSTRAINT `fk_orders_customers`       FOREIGN KEY (`customer_id`)   REFERENCES `customers`         (`id`) ON DELETE NO ACTION ON UPDATE NO ACTION,
+  CONSTRAINT `fk_orders_orders_status`   FOREIGN KEY (`status_id`)     REFERENCES `orders_status`     (`id`) ON DELETE NO ACTION ON UPDATE NO ACTION
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
+```
+
+---
+
+### `order_details`
+
+```sql
+CREATE TABLE `order_details` (
+  `id`                int(11)       NOT NULL AUTO_INCREMENT,
+  `order_id`          int(11)       NOT NULL,
+  `product_id`        int(11)       DEFAULT NULL,
+  `quantity`          decimal(18,4) NOT NULL DEFAULT 0.0000,
+  `unit_price`        decimal(19,4) DEFAULT 0.0000,
+  `discount`          double        NOT NULL DEFAULT 0,
+  `status_id`         int(11)       DEFAULT NULL,
+  `date_allocated`    datetime      DEFAULT NULL,
+  `purchase_order_id` int(11)       DEFAULT NULL,
+  `inventory_id`      int(11)       DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `id`                                        (`id`),
+  KEY `inventory_id`                              (`inventory_id`),
+  KEY `product_id`                                (`product_id`),
+  KEY `purchase_order_id`                         (`purchase_order_id`),
+  KEY `fk_order_details_orders_idx`               (`order_id`),
+  KEY `fk_order_details_order_details_status_idx` (`status_id`),
+  CONSTRAINT `fk_order_details_order_details_status` FOREIGN KEY (`status_id`)  REFERENCES `order_details_status` (`id`) ON DELETE NO ACTION ON UPDATE NO ACTION,
+  CONSTRAINT `fk_order_details_orders`              FOREIGN KEY (`order_id`)   REFERENCES `orders`               (`id`) ON DELETE NO ACTION ON UPDATE NO ACTION,
+  CONSTRAINT `fk_order_details_products`            FOREIGN KEY (`product_id`) REFERENCES `products`             (`id`) ON DELETE NO ACTION ON UPDATE NO ACTION
+) ENGINE=InnoDB AUTO_INCREMENT=92 DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci;
+```
+
+### Urutan Eksekusi CREATE TABLE
+
+```
+1. orders_status          (lookup, tidak ada FK)
+2. order_details_status   (lookup, tidak ada FK)
+3. suppliers              (tidak ada FK)
+4. customers              (tidak ada FK)
+5. employees              (tidak ada FK)
+6. products               (tidak ada FK)
+7. orders                 (FK → customers, orders_status)
+8. order_details          (FK → orders, products, order_details_status)
+```
+
+---
+
+## 3. DDL — Sudah di atas ↑
+
+---
+
+## 4. Buat Collection di MongoDB Shell (mongosh)
+
+### Cara Membuka mongosh
+
+Buka terminal / command prompt, lalu jalankan:
+
+```bash
+mongosh "mongodb://172.29.88.203:27017"
+```
+
+---
+
+### 2.0 Buat Database `northwind`
+
+```javascript
+// Pindah ke database northwind (otomatis dibuat saat collection pertama dibuat)
+use northwind
+
+// Verifikasi database aktif
+db.getName()
+```
+
+> `use northwind` hanya berpindah konteks. Database **benar-benar tersimpan** setelah collection pertama dibuat di bawah ini.
+
+---
+
+### 2.1 Collection: `suppliers`
+
+```javascript
+use northwind
+
+db.createCollection("suppliers", {
+  validator: {
+    $jsonSchema: {
+      bsonType: "object",
+      required: ["company"],
+      properties: {
+        company:        { bsonType: "string" },
+        last_name:      { bsonType: "string" },
+        first_name:     { bsonType: "string" },
+        email_address:  { bsonType: "string" },
+        business_phone: { bsonType: "string" },
+        city:           { bsonType: "string" },
+        country_region: { bsonType: "string" }
+      }
+    }
+  }
+})
+
+db.suppliers.createIndex({ company: 1 })
+```
+
+---
+
+### 2.2 Collection: `customers`
+
+```javascript
+db.createCollection("customers", {
+  validator: {
+    $jsonSchema: {
+      bsonType: "object",
+      required: ["company"],
+      properties: {
+        company:        { bsonType: "string" },
+        last_name:      { bsonType: "string" },
+        first_name:     { bsonType: "string" },
+        email_address:  { bsonType: "string" },
+        city:           { bsonType: "string" },
+        country_region: { bsonType: "string" }
+      }
+    }
+  }
+})
+
+db.customers.createIndex({ city: 1 })
+db.customers.createIndex({ country_region: 1 })
+```
+
+---
+
+### 2.3 Collection: `products` (Denormalized with Suppliers)
+
+> **Best Practice MongoDB:** Embed data supplier ke dalam produk — sama seperti Elasticsearch — agar query e-commerce cukup 1 operasi tanpa `$lookup`.
+
+```javascript
+db.createCollection("products", {
+  validator: {
+    $jsonSchema: {
+      bsonType: "object",
+      required: ["product_code", "product_name", "list_price"],
+      properties: {
+        product_code:             { bsonType: ["string"] },
+        product_name:             { bsonType: ["string"] },
+        description:              { bsonType: ["string"] },
+        standard_cost:            { bsonType: ["int", "double"] },
+        list_price:               { bsonType: ["int", "double"] },
+        reorder_level:            { bsonType: ["int", "double"] },
+        target_level:             { bsonType: ["int", "double"] },
+        quantity_per_unit:        { bsonType: ["string"] },
+        discontinued:             { bsonType: ["bool"] },
+        minimum_reorder_quantity: { bsonType: ["int", "double"] },
+        category:                 { bsonType: ["string"] },
+        suppliers: {
+          bsonType: ["array"],
+          items: {
+            bsonType: "object",
+            properties: {
+              supplier_id:    { bsonType: "string" },
+              company:        { bsonType: "string" },
+              city:           { bsonType: "string" },
+              country_region: { bsonType: "string" },
+              business_phone: { bsonType: "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
+db.products.createIndex({ product_code: 1 }, { unique: true })
+db.products.createIndex({ product_name: "text" })
+db.products.createIndex({ category: 1 })
+db.products.createIndex({ list_price: 1 })
+db.products.createIndex({ discontinued: 1 })
+db.products.createIndex({ "suppliers.company": 1 })
+db.products.createIndex({ "suppliers.city": 1 })
+```
+
+---
+
+### 2.4 Collection: `orders` (Denormalized with Order Details)
+
+> **Best Practice MongoDB:** Sama seperti Elasticsearch — embed `order_details` langsung di dalam dokumen `orders`. Satu dokumen = satu order lengkap dengan semua item-nya.
+
+```javascript
+db.createCollection("orders", {
+  validator: {
+    $jsonSchema: {
+      bsonType: "object",
+      required: ["customer_id", "order_date"],
+      properties: {
+        customer_id:         { bsonType: "string" },
+        customer_name:       { bsonType: "string" },
+        employee_id:         { bsonType: "string" },
+        order_date:          { bsonType: "date" },
+        shipped_date:        { bsonType: "date" },
+        ship_name:           { bsonType: "string" },
+        ship_city:           { bsonType: "string" },
+        ship_country_region: { bsonType: "string" },
+
+        // 🔥 FIX
+        shipping_fee: { bsonType: ["double", "int", "long"] },
+
+        status_id:    { bsonType: ["int", "long"] },
+        status_name:  { bsonType: "string" },
+
+        order_details: {
+          bsonType: "array",
+          items: {
+            bsonType: "object",
+            required: ["product_id", "quantity", "unit_price"],
+            properties: {
+              product_id:   { bsonType: "string" },
+              product_name: { bsonType: "string" },
+              quantity:   { bsonType: ["double", "int", "long"] },
+              unit_price: { bsonType: ["double", "int", "long"] },
+              discount:   { bsonType: ["double", "int", "long"] },
+              subtotal:   { bsonType: ["double", "int", "long"] },
+              status_id:   { bsonType: ["int", "long"] },
+              status_name: { bsonType: "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
+db.orders.createIndex({ customer_id: 1 })
+db.orders.createIndex({ order_date: -1 })
+db.orders.createIndex({ status_id: 1 })
+db.orders.createIndex({ ship_city: 1 })
+db.orders.createIndex({ "order_details.product_id": 1 })
+```
+
+---
+
+### 2.5 Collection: `order_details` (Opsional — Normalized)
+
+> Buat collection ini **hanya jika** membutuhkan query order_details secara terpisah (misal: laporan per produk lintas order). Jika menggunakan pendekatan denormalized di 2.4, collection ini **tidak diperlukan**.
+
+```javascript
+db.createCollection("order_details", {
+  validator: {
+    $jsonSchema: {
+      bsonType: "object",
+      required: ["order_id", "product_id", "quantity", "unit_price"],
+      properties: {
+        order_id:   { bsonType: "string" },
+        product_id: { bsonType: "string" },
+        quantity:   { bsonType: ["double", "int", "long"] },
+        unit_price: { bsonType: ["double", "int", "long"] },
+        discount:   { bsonType: ["double", "int", "long"] },
+        status_id:  { bsonType: ["int", "long"] },
+        status_name:{ bsonType: "string" }
+      }
+    }
+  }
+})
+
+db.order_details.createIndex({ order_id: 1 })
+db.order_details.createIndex({ product_id: 1 })
+```
+
+| Pendekatan | Kapan dipakai |
+|-----------|--------------|
+| **Denormalized** (order_details di-embed dalam orders) | Read-heavy, selalu akses order + detailnya sekaligus |
+| **Normalized** (collection terpisah) | Perlu query order_details lintas order (mis: semua penjualan produk X) |
+
+### Verifikasi Semua Collection
+
+```javascript
+// Lihat semua collection yang terbuat
+show collections
+
+// Cek index products
+db.products.getIndexes()
+
+// Cek database aktif
+db.getName()
+```
+
+---
+
+## 5. Buat Index di Elasticsearch via Postman
+
+### Cara Menggunakan Postman
+
+#### Untuk request biasa (PUT/GET/POST update)
+1. Buka **Postman** → **New Request**
+2. Method + URL sesuai contoh, ganti `http` → `https` jika pakai SSL
+3. Tab **Authorization** → Type: **Basic Auth**
+   - Username: `elastic` | Password: `elastic`
+4. Tab **Body** → pilih `raw` → **`JSON`**
+5. Paste body → klik **Send**
+
+#### Untuk Bulk API (`_bulk`) — perhatian khusus
+1. Tab **Body** → pilih `raw` → **`Text`** (bukan JSON!)
+2. Tab **Headers** → tambahkan: `Content-Type` = `application/x-ndjson`
+3. Body harus diakhiri **newline kosong** di baris terakhir
+4. Klik **Send**
+
+> **Penyebab error** `must be terminated by a newline`: body bulk tidak diakhiri `\n`.
+> **Penyebab error** `Content-Type`: Postman mengirim `application/json` bukan `application/x-ndjson`.
+
+---
+
+### Perbedaan Penting: MongoDB vs Elasticsearch
+
+| Aspek | Elasticsearch | MongoDB |
+|-------|--------------|---------|
+| REST API built-in | ✅ Ya — langsung via HTTP | ❌ Tidak ada HTTP endpoint |
+| Postman / curl | ✅ Langsung bisa | ❌ Tidak bisa untuk lokal |
+| Tool query utama | Postman / Kibana / curl | **mongosh** / Compass |
+| REST via cloud | Tersedia | **Atlas Data API** (opsional) |
+
+> **MongoDB lokal (`172.29.88.203:27017`) tidak bisa diakses via Postman atau curl** — MongoDB tidak menyediakan HTTP server.
+> Gunakan **mongosh** (terminal/command prompt) untuk INSERT, UPDATE, DELETE, dan SELECT di MongoDB.
+> Jika ingin REST API untuk MongoDB, perlu setup **MongoDB Atlas** di cloud + aktifkan **Data API**.
+
+---
+
+### 3.1 Index: `suppliers`
+
+**PUT** `https://172.29.88.203:9200/suppliers`
+
+```json
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0
+  },
+  "mappings": {
+    "properties": {
+      "company":        { "type": "text",    "fields": { "keyword": { "type": "keyword" } } },
+      "last_name":      { "type": "keyword" },
+      "first_name":     { "type": "keyword" },
+      "email_address":  { "type": "keyword" },
+      "business_phone": { "type": "keyword" },
+      "city":           { "type": "keyword" },
+      "country_region": { "type": "keyword" }
+    }
+  }
+}
+```
+
+---
+
+### 3.2 Index: `customers`
+
+**PUT** `https://172.29.88.203:9200/customers`
+
+```json
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0
+  },
+  "mappings": {
+    "properties": {
+      "company":        { "type": "text",    "fields": { "keyword": { "type": "keyword" } } },
+      "last_name":      { "type": "keyword" },
+      "first_name":     { "type": "keyword" },
+      "email_address":  { "type": "keyword" },
+      "city":           { "type": "keyword" },
+      "country_region": { "type": "keyword" }
+    }
+  }
+}
+```
+
+---
+
+### 3.3 Index: `products` (Denormalized with Suppliers)
+
+> **Best Practice Elasticsearch:** Embed data supplier langsung ke dalam produk (denormalisasi) agar pencarian seperti e-commerce bisa dilakukan dalam 1 query — tanpa JOIN.
+
+**PUT** `https://172.29.88.203:9200/products`
+
+```json
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0
+  },
+  "mappings": {
+    "properties": {
+      "product_code": { "type": "keyword" },
+      "product_name": {
+        "type": "text",
+        "fields": {
+          "keyword": { "type": "keyword", "ignore_above": 256 },
+          "suggest": { "type": "completion" }
+        }
+      },
+      "description":              { "type": "text" },
+      "standard_cost":            { "type": "double" },
+      "list_price":               { "type": "double" },
+      "reorder_level":            { "type": "integer" },
+      "target_level":             { "type": "integer" },
+      "quantity_per_unit":        { "type": "keyword" },
+      "discontinued":             { "type": "boolean" },
+      "minimum_reorder_quantity": { "type": "integer" },
+      "category":                 { "type": "keyword" },
+      "suppliers": {
+        "type": "nested",
+        "properties": {
+          "supplier_id":    { "type": "keyword" },
+          "company":        { "type": "text", "fields": { "keyword": { "type": "keyword" } } },
+          "city":           { "type": "keyword" },
+          "country_region": { "type": "keyword" },
+          "business_phone": { "type": "keyword" }
+        }
+      }
+    }
+  }
+}
+```
+
+> **Catatan:**
+> - `suppliers` adalah nested array — satu produk bisa punya lebih dari 1 supplier (sesuai data Northwind: `supplier_ids = "2;6"`)
+> - Gunakan `nested` query untuk filter berdasarkan field di dalam supplier
+> - Jika data supplier berubah, jalankan `_update_by_query` untuk update semua produk terkait
+
+---
+
+### 3.4 Index: `orders` (Denormalized with Order Details)
+
+> **Best Practice Elasticsearch:** Denormalize orders + order_details ke 1 index untuk performa & simplicity
+
+**PUT** `https://172.29.88.203:9200/orders`
+
+```json
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0
+  },
+  "mappings": {
+    "properties": {
+      "customer_id":         { "type": "keyword" },
+      "customer_name":       { "type": "keyword" },
+      "employee_id":         { "type": "keyword" },
+      "order_date":          { "type": "date" },
+      "shipped_date":        { "type": "date" },
+      "ship_name":           { "type": "text", "fields": { "keyword": { "type": "keyword" } } },
+      "ship_city":           { "type": "keyword" },
+      "ship_country_region": { "type": "keyword" },
+      "shipping_fee":        { "type": "double" },
+      "status_id":           { "type": "integer" },
+      "status_name":         { "type": "keyword" },
+      "order_details": {
+        "type": "nested",
+        "properties": {
+          "product_id":    { "type": "keyword" },
+          "product_name":  { "type": "keyword" },
+          "quantity":      { "type": "double" },
+          "unit_price":    { "type": "double" },
+          "discount":      { "type": "double" },
+          "subtotal":      { "type": "double" },
+          "status_id":     { "type": "integer" },
+          "status_name":   { "type": "keyword" }
+        }
+      }
+    }
+  }
+}
+```
+
+> **Catatan:**
+> - `order_details` adalah nested field (array of objects)
+> - Format: 1 dokumen order = 1 order + semua detailnya
+> - Queries lebih simple (tidak perlu JOIN)
+> - Performance lebih baik (single query vs multiple)
+
+### Verifikasi Index di Postman
+
+**GET** `https://172.29.88.203:9200/_cat/indices?v`
+
+Hasil yang diharapkan:
+```
+health status index         pri rep docs.count
+green  open   suppliers       1   0          0
+green  open   customers       1   0          0
+green  open   products        1   0          0
+green  open   orders          1   0          0
+```
+
+---
+
+## 6. INSERT — Memasukkan Data
+
+---
+
+### 6.1 INSERT Suppliers
+
+#### MySQL (DBeaver / SQLyog)
+```sql
+INSERT INTO suppliers (company, last_name, first_name, email_address, business_phone, city, country_region)
+VALUES
+  ('Supplier A', 'Andersen', 'Elizabeth A.', 'elizabeth@supplierA.com', '(123) 555-0100', 'Seattle',       'USA'),
+  ('Supplier B', 'Weiler',   'Cornelia',      'cornelia@supplierB.com',  '(123) 555-0200', 'Portland',      'USA'),
+  ('Supplier C', 'Kelley',   'Madeleine',     'madeleine@supplierC.com', '(123) 555-0300', 'Los Angeles',   'USA'),
+  ('Supplier D', 'Sato',     'Naoki',         'naoki@supplierD.com',     '(123) 555-0400', 'San Francisco', 'USA');
+```
+
+##### Contoh INSERT satu data
+```sql
+INSERT INTO suppliers (company, last_name, first_name, email_address, business_phone, city, country_region)
+VALUES ('Supplier E', 'John', 'Doe', 'johndoe@supplierE.com', '(123) 555-0103', 'Seattle', 'USA');
+```
+
+#### MongoDB Shell (mongosh)
+> Jalankan di **mongosh** — MongoDB tidak bisa diakses via Postman/curl.
+
+```javascript
+use northwind
+
+db.suppliers.insertMany([
+  { _id: 1, company: "Supplier A", last_name: "Andersen", first_name: "Elizabeth A.", email_address: "elizabeth@supplierA.com", business_phone: "(123) 555-0100", city: "Seattle",       country_region: "USA" },
+  { _id: 2, company: "Supplier B", last_name: "Weiler",   first_name: "Cornelia",     email_address: "cornelia@supplierB.com",  business_phone: "(123) 555-0200", city: "Portland",      country_region: "USA" },
+  { _id: 3, company: "Supplier C", last_name: "Kelley",   first_name: "Madeleine",    email_address: "madeleine@supplierC.com", business_phone: "(123) 555-0300", city: "Los Angeles",   country_region: "USA" },
+  { _id: 4, company: "Supplier D", last_name: "Sato",     first_name: "Naoki",        email_address: "naoki@supplierD.com",     business_phone: "(123) 555-0400", city: "San Francisco", country_region: "USA" }
+])
+```
+
+##### Contoh INSERT satu dokumen
+```javascript
+use northwind
+
+db.suppliers.insertOne({
+  _id: 5,
+  company: "Supplier E",
+  last_name: "John",
+  first_name: "Doe",
+  email_address: "johndoe@supplierE.com",
+  business_phone: "(123) 555-0102",
+  city: "Seattle",
+  country_region: "USA"
+})
+```
+
+#### Elasticsearch (Postman — Bulk)
+**POST** `https://172.29.88.203:9200/suppliers/_bulk`
+
+> Body: `raw` → **`Text`** | Header: `Content-Type: application/x-ndjson` | Akhiri body dengan baris kosong (Enter)
+
+```
+{ "index": { "_id": "1" } }
+{ "company": "Supplier A", "last_name": "Andersen", "first_name": "Elizabeth A.", "email_address": "elizabeth@supplierA.com", "city": "Seattle", "country_region": "USA" }
+{ "index": { "_id": "2" } }
+{ "company": "Supplier B", "last_name": "Weiler", "first_name": "Cornelia", "email_address": "cornelia@supplierB.com", "city": "Portland", "country_region": "USA" }
+{ "index": { "_id": "3" } }
+{ "company": "Supplier C", "last_name": "Kelley", "first_name": "Madeleine", "email_address": "madeleine@supplierC.com", "city": "Los Angeles", "country_region": "USA" }
+{ "index": { "_id": "4" } }
+{ "company": "Supplier D", "last_name": "Sato", "first_name": "Naoki", "email_address": "naoki@supplierD.com", "city": "San Francisco", "country_region": "USA" }
+
+
+```
+
+##### Contoh INSERT satu dokumen (Elasticsearch)
+**PUT** `https://localhost:9200/suppliers/_doc/5`
+
+> Body: `raw` → **`JSON`** | Authorization: Basic Auth (`elastic` / `elastic`)
+
+```json
+{
+  "company": "Supplier E",
+  "last_name": "John",
+  "first_name": "Doe",
+  "email_address": "johndoe@supplierE.com",
+  "business_phone": "(123) 555-0103",
+  "city": "Seattle",
+  "country_region": "USA"
+}
+```
+
+#### Elasticsearch (curl — alternatif)
+```bash
+curl -k -u elastic:elastic \
+  -X POST "https://172.29.88.203:9200/suppliers/_bulk" \
+  -H "Content-Type: application/x-ndjson" \
+  --data-binary @- <<'NDJSON'
+{ "index": { "_id": "1" } }
+{ "company": "Supplier A", "last_name": "Andersen", "first_name": "Elizabeth A.", "city": "Seattle",       "country_region": "USA" }
+{ "index": { "_id": "2" } }
+{ "company": "Supplier B", "last_name": "Weiler",   "first_name": "Cornelia",     "city": "Portland",      "country_region": "USA" }
+{ "index": { "_id": "3" } }
+{ "company": "Supplier C", "last_name": "Kelley",   "first_name": "Madeleine",    "city": "Los Angeles",   "country_region": "USA" }
+{ "index": { "_id": "4" } }
+{ "company": "Supplier D", "last_name": "Sato",     "first_name": "Naoki",        "city": "San Francisco", "country_region": "USA" }
+NDJSON
+```
+
+---
+
+### 6.1a INSERT Customers
+
+#### MySQL (DBeaver / SQLyog)
+```sql
+INSERT INTO customers (company, last_name, first_name, email_address, business_phone, city, country_region)
+VALUES
+  ('Company A', 'Wilson',  'Jeff',       'jeff@companyA.com',       '(123) 555-0101', 'Las Vegas',   'USA'),
+  ('Company B', 'Toh',     'Karen',      'karen@companyB.com',      '(123) 555-0102', 'Seattle',     'USA'),
+  ('Company C', 'Lee',     'Christina',  'christina@companyC.com',  '(123) 555-0103', 'New York',    'USA');
+```
+
+#### MongoDB Shell (mongosh)
+```javascript
+use northwind
+
+db.customers.insertMany([
+  { company: "Company A", last_name: "Wilson",  first_name: "Jeff",       email_address: "jeff@companyA.com",       business_phone: "(123) 555-0101", city: "Las Vegas", country_region: "USA" },
+  { company: "Company B", last_name: "Toh",     first_name: "Karen",      email_address: "karen@companyB.com",      business_phone: "(123) 555-0102", city: "Seattle",   country_region: "USA" },
+  { company: "Company C", last_name: "Lee",     first_name: "Christina",  email_address: "christina@companyC.com",  business_phone: "(123) 555-0103", city: "New York",  country_region: "USA" }
+])
+```
+
+#### Elasticsearch (Postman — Bulk)
+**POST** `https://172.29.88.203:9200/customers/_bulk`
+
+> Body: `raw` → **`Text`** | Header: `Content-Type: application/x-ndjson` | Akhiri body dengan baris kosong (Enter)
+
+```
+{ "index": { "_id": "1" } }
+{ "company": "Company A", "last_name": "Wilson",  "first_name": "Jeff",       "email_address": "jeff@companyA.com",       "city": "Las Vegas", "country_region": "USA" }
+{ "index": { "_id": "2" } }
+{ "company": "Company B", "last_name": "Toh",     "first_name": "Karen",      "email_address": "karen@companyB.com",      "city": "Seattle",  "country_region": "USA" }
+{ "index": { "_id": "3" } }
+{ "company": "Company C", "last_name": "Lee",     "first_name": "Christina",  "email_address": "christina@companyC.com",  "city": "New York", "country_region": "USA" }
+
+```
+
+#### Elasticsearch (curl — alternatif)
+```bash
+curl -k -u elastic:elastic \
+  -X POST "https://172.29.88.203:9200/customers/_bulk" \
+  -H "Content-Type: application/x-ndjson" \
+  --data-binary @- <<'NDJSON'
+{ "index": { "_id": "1" } }
+{ "company": "Company A", "last_name": "Wilson",  "first_name": "Jeff",       "city": "Las Vegas", "country_region": "USA" }
+{ "index": { "_id": "2" } }
+{ "company": "Company B", "last_name": "Toh",     "first_name": "Karen",      "city": "Seattle",  "country_region": "USA" }
+{ "index": { "_id": "3" } }
+{ "company": "Company C", "last_name": "Lee",     "first_name": "Christina",  "city": "New York", "country_region": "USA" }
+NDJSON
+```
+
+##### Contoh INSERT satu dokumen (Elasticsearch)
+**PUT** `https://localhost:9200/customers/_doc/4`
+
+> Body: `raw` → **`JSON`** | Authorization: Basic Auth (`elastic` / `elastic`)
+
+```json
+{
+  "company": "Company D",
+  "last_name": "Smith",
+  "first_name": "Robert",
+  "email_address": "robert@companyD.com",
+  "business_phone": "(123) 555-0104",
+  "city": "Chicago",
+  "country_region": "USA"
+}
+```
+
+---
+
+### 6.2 INSERT Products
+
+#### MySQL (DBeaver / SQLyog)
+```sql
+INSERT INTO products
+  (product_code, product_name, standard_cost, list_price, reorder_level,
+   target_level, quantity_per_unit, discontinued, minimum_reorder_quantity, category, supplier_ids)
+VALUES
+  ('NWTB-1',    'Northwind Traders Chai',                13.50, 18.00, 10,  40,  '10 boxes x 20 bags',    0, 10, 'Beverages',          '4'),
+  ('NWTCO-3',   'Northwind Traders Syrup',                7.50, 10.00, 25, 100,  '12 - 550 ml bottles',   0, 25, 'Condiments',         '3'),
+  ('NWTCO-4',   'Northwind Traders Cajun Seasoning',     16.50, 22.00, 10,  40,  '48 - 6 oz jars',        0, 10, 'Condiments',         '3'),
+  ('NWTO-5',    'Northwind Traders Olive Oil',           16.01, 21.35, 10,  40,  '36 boxes',              0, 10, 'Oil',                '2'),
+  ('NWTJP-6',   'Northwind Traders Boysenberry Spread',  18.75, 25.00, 25, 100,  '12 - 8 oz jars',        0, 25, 'Jams, Preserves',    '2;1'),
+  ('NWTDFN-7',  'Northwind Traders Dried Pears',         22.50, 30.00, 10,  40,  '12 - 1 lb pkgs.',       0, 10, 'Dried Fruit & Nuts', '2'),
+  ('NWTS-8',    'Northwind Traders Curry Sauce',         30.00, 40.00, 10,  40,  '12 - 12 oz jars',       0, 10, 'Sauces',             '1;3'),
+  ('NWTBGM-19', 'Northwind Traders Chocolate Biscuits Mix', 6.90, 9.20, 5, 20, '10 boxes x 12 pieces',   0,  5, 'Baked Goods & Mixes','1');
+```
+
+#### MongoDB Shell (mongosh)
+> Jalankan di **mongosh** — MongoDB tidak bisa diakses via Postman/curl.
+
+```javascript
+use northwind
+
+db.products.insertMany([
+  { product_code: "NWTB-1",    product_name: "Northwind Traders Chai",                   standard_cost: 13.50, list_price: 18.00, reorder_level: 10, target_level: 40,  quantity_per_unit: "10 boxes x 20 bags",   discontinued: false, minimum_reorder_quantity: 10, category: "Beverages",           suppliers: [ { supplier_id: "4", company: "Supplier D", city: "San Francisco", country_region: "USA" } ] },
+  { product_code: "NWTCO-3",   product_name: "Northwind Traders Syrup",                   standard_cost: 7.50,  list_price: 10.00, reorder_level: 25, target_level: 100, quantity_per_unit: "12 - 550 ml bottles", discontinued: false, minimum_reorder_quantity: 25, category: "Condiments",          suppliers: [ { supplier_id: "3", company: "Supplier C", city: "Los Angeles",   country_region: "USA" } ] },
+  { product_code: "NWTCO-4",   product_name: "Northwind Traders Cajun Seasoning",         standard_cost: 16.50, list_price: 22.00, reorder_level: 10, target_level: 40,  quantity_per_unit: "48 - 6 oz jars",      discontinued: false, minimum_reorder_quantity: 10, category: "Condiments",          suppliers: [ { supplier_id: "3", company: "Supplier C", city: "Los Angeles",   country_region: "USA" } ] },
+  { product_code: "NWTO-5",    product_name: "Northwind Traders Olive Oil",               standard_cost: 16.01, list_price: 21.35, reorder_level: 10, target_level: 40,  quantity_per_unit: "36 boxes",             discontinued: false, minimum_reorder_quantity: 10, category: "Oil",                 suppliers: [ { supplier_id: "2", company: "Supplier B", city: "Portland",      country_region: "USA" } ] },
+  { product_code: "NWTJP-6",   product_name: "Northwind Traders Boysenberry Spread",      standard_cost: 18.75, list_price: 25.00, reorder_level: 25, target_level: 100, quantity_per_unit: "12 - 8 oz jars",      discontinued: false, minimum_reorder_quantity: 25, category: "Jams, Preserves",     suppliers: [ { supplier_id: "2", company: "Supplier B", city: "Portland",      country_region: "USA" }, { supplier_id: "1", company: "Supplier A", city: "Seattle",       country_region: "USA" } ] },
+  { product_code: "NWTDFN-7",  product_name: "Northwind Traders Dried Pears",             standard_cost: 22.50, list_price: 30.00, reorder_level: 10, target_level: 40,  quantity_per_unit: "12 - 1 lb pkgs.",     discontinued: false, minimum_reorder_quantity: 10, category: "Dried Fruit & Nuts",  suppliers: [ { supplier_id: "2", company: "Supplier B", city: "Portland",      country_region: "USA" } ] },
+  { product_code: "NWTS-8",    product_name: "Northwind Traders Curry Sauce",             standard_cost: 30.00, list_price: 40.00, reorder_level: 10, target_level: 40,  quantity_per_unit: "12 - 12 oz jars",     discontinued: false, minimum_reorder_quantity: 10, category: "Sauces",              suppliers: [ { supplier_id: "1", company: "Supplier A", city: "Seattle",       country_region: "USA" }, { supplier_id: "3", company: "Supplier C", city: "Los Angeles",   country_region: "USA" } ] },
+  { product_code: "NWTBGM-19", product_name: "Northwind Traders Chocolate Biscuits Mix", standard_cost: 6.90,  list_price: 9.20,  reorder_level: 5,  target_level: 20,  quantity_per_unit: "10 boxes x 12 pieces", discontinued: false, minimum_reorder_quantity: 5,  category: "Baked Goods & Mixes", suppliers: [ { supplier_id: "1", company: "Supplier A", city: "Seattle",       country_region: "USA" } ] }
+])
+```
+
+#### Elasticsearch (Postman — Bulk)
+**POST** `https://172.29.88.203:9200/products/_bulk`
+
+> Body: `raw` → **`Text`** | Header: `Content-Type: application/x-ndjson` | Akhiri body dengan baris kosong (Enter)
+> **Format:** supplier di-embed sebagai array nested — satu produk bisa punya lebih dari 1 supplier
+
+```
+{ "index": { "_id": "1" } }
+{ "product_code": "NWTB-1",    "product_name": "Northwind Traders Chai",                   "standard_cost": 13.50, "list_price": 18.00, "reorder_level": 10, "target_level": 40,  "quantity_per_unit": "10 boxes x 20 bags",   "discontinued": false, "minimum_reorder_quantity": 10, "category": "Beverages",           "suppliers": [ { "supplier_id": "4", "company": "Supplier D", "city": "San Francisco", "country_region": "USA" } ] }
+{ "index": { "_id": "2" } }
+{ "product_code": "NWTCO-3",   "product_name": "Northwind Traders Syrup",                   "standard_cost": 7.50,  "list_price": 10.00, "reorder_level": 25, "target_level": 100, "quantity_per_unit": "12 - 550 ml bottles",  "discontinued": false, "minimum_reorder_quantity": 25, "category": "Condiments",          "suppliers": [ { "supplier_id": "3", "company": "Supplier C", "city": "Los Angeles",   "country_region": "USA" } ] }
+{ "index": { "_id": "3" } }
+{ "product_code": "NWTCO-4",   "product_name": "Northwind Traders Cajun Seasoning",         "standard_cost": 16.50, "list_price": 22.00, "reorder_level": 10, "target_level": 40,  "quantity_per_unit": "48 - 6 oz jars",       "discontinued": false, "minimum_reorder_quantity": 10, "category": "Condiments",          "suppliers": [ { "supplier_id": "3", "company": "Supplier C", "city": "Los Angeles",   "country_region": "USA" } ] }
+{ "index": { "_id": "4" } }
+{ "product_code": "NWTO-5",    "product_name": "Northwind Traders Olive Oil",               "standard_cost": 16.01, "list_price": 21.35, "reorder_level": 10, "target_level": 40,  "quantity_per_unit": "36 boxes",             "discontinued": false, "minimum_reorder_quantity": 10, "category": "Oil",                 "suppliers": [ { "supplier_id": "2", "company": "Supplier B", "city": "Portland",      "country_region": "USA" } ] }
+{ "index": { "_id": "5" } }
+{ "product_code": "NWTJP-6",   "product_name": "Northwind Traders Boysenberry Spread",      "standard_cost": 18.75, "list_price": 25.00, "reorder_level": 25, "target_level": 100, "quantity_per_unit": "12 - 8 oz jars",       "discontinued": false, "minimum_reorder_quantity": 25, "category": "Jams, Preserves",     "suppliers": [ { "supplier_id": "2", "company": "Supplier B", "city": "Portland",      "country_region": "USA" }, { "supplier_id": "1", "company": "Supplier A", "city": "Seattle",       "country_region": "USA" } ] }
+{ "index": { "_id": "6" } }
+{ "product_code": "NWTDFN-7",  "product_name": "Northwind Traders Dried Pears",             "standard_cost": 22.50, "list_price": 30.00, "reorder_level": 10, "target_level": 40,  "quantity_per_unit": "12 - 1 lb pkgs.",      "discontinued": false, "minimum_reorder_quantity": 10, "category": "Dried Fruit & Nuts",  "suppliers": [ { "supplier_id": "2", "company": "Supplier B", "city": "Portland",      "country_region": "USA" } ] }
+{ "index": { "_id": "7" } }
+{ "product_code": "NWTS-8",    "product_name": "Northwind Traders Curry Sauce",             "standard_cost": 30.00, "list_price": 40.00, "reorder_level": 10, "target_level": 40,  "quantity_per_unit": "12 - 12 oz jars",      "discontinued": false, "minimum_reorder_quantity": 10, "category": "Sauces",              "suppliers": [ { "supplier_id": "1", "company": "Supplier A", "city": "Seattle",       "country_region": "USA" }, { "supplier_id": "3", "company": "Supplier C", "city": "Los Angeles",   "country_region": "USA" } ] }
+{ "index": { "_id": "8" } }
+{ "product_code": "NWTBGM-19", "product_name": "Northwind Traders Chocolate Biscuits Mix", "standard_cost": 6.90,  "list_price": 9.20,  "reorder_level": 5,  "target_level": 20,  "quantity_per_unit": "10 boxes x 12 pieces", "discontinued": false, "minimum_reorder_quantity": 5,  "category": "Baked Goods & Mixes", "suppliers": [ { "supplier_id": "1", "company": "Supplier A", "city": "Seattle",       "country_region": "USA" } ] }
+
+```
+
+#### Elasticsearch (curl — alternatif)
+```bash
+curl -k -u elastic:elastic \
+  -X POST "https://172.29.88.203:9200/products/_bulk" \
+  -H "Content-Type: application/x-ndjson" \
+  --data-binary @- <<'NDJSON'
+{ "index": { "_id": "1" } }
+{ "product_code": "NWTB-1",    "product_name": "Northwind Traders Chai",       "standard_cost": 13.50, "list_price": 18.00, "discontinued": false, "category": "Beverages",           "suppliers": [ { "supplier_id": "4",  "company": "Supplier D", "city": "San Francisco", "country_region": "USA" } ] }
+{ "index": { "_id": "6" } }
+{ "product_code": "NWTJP-6",   "product_name": "Northwind Traders Boysenberry Spread", "standard_cost": 18.75, "list_price": 25.00, "discontinued": false, "category": "Jams, Preserves", "suppliers": [ { "supplier_id": "2", "company": "Supplier B", "city": "Portland", "country_region": "USA" }, { "supplier_id": "6", "company": "Supplier F", "city": "Chicago", "country_region": "USA" } ] }
+{ "index": { "_id": "8" } }
+{ "product_code": "NWTS-8",    "product_name": "Northwind Traders Curry Sauce","standard_cost": 30.00, "list_price": 40.00, "discontinued": false, "category": "Sauces",              "suppliers": [ { "supplier_id": "8",  "company": "Supplier H", "city": "Chicago",       "country_region": "USA" } ] }
+{ "index": { "_id": "19" } }
+{ "product_code": "NWTBGM-19", "product_name": "Northwind Traders Chocolate Biscuits Mix", "standard_cost": 6.90, "list_price": 9.20, "discontinued": false, "category": "Baked Goods & Mixes", "suppliers": [ { "supplier_id": "1",  "company": "Supplier A", "city": "Seattle",       "country_region": "USA" } ] }
+NDJSON
+```
+
+##### Contoh INSERT satu dokumen (Elasticsearch)
+**PUT** `https://localhost:9200/products/_doc/9`
+
+> Body: `raw` → **`JSON`** | Authorization: Basic Auth (`elastic` / `elastic`)
+
+```json
+{
+  "product_code": "NWTCO-9",
+  "product_name": "Northwind Traders Green Tea",
+  "standard_cost": 5.50,
+  "list_price": 8.00,
+  "reorder_level": 20,
+  "target_level": 80,
+  "quantity_per_unit": "20 bags x 10 boxes",
+  "discontinued": false,
+  "minimum_reorder_quantity": 20,
+  "category": "Beverages",
+  "suppliers": [
+    {
+      "supplier_id": "5",
+      "company": "Supplier E",
+      "city": "Seattle",
+      "country_region": "USA"
+    }
+  ]
+}
+```
+
+---
+
+### 6.3 INSERT Orders + Order Details
+
+#### MySQL (DBeaver / SQLyog)
+```sql
+-- 1. Buat orders
+-- customer_id 2 = Karen Toh (Company B), 3 = Christina Lee (Company C), 1 = Jeff Wilson (Company A)
+-- employee_id 1 = Nancy Freehafer, 2 = Andrew Cencini, 3 = Jan Kotas
+INSERT INTO orders
+  (customer_id, employee_id, order_date, shipped_date, ship_name, ship_city, ship_country_region, shipping_fee, status_id)
+VALUES
+  (2, 1, '2006-01-15', '2006-01-22', 'Karen Toh',    'Las Vegas', 'USA', 200.00, 3),
+  (3, 2, '2006-01-20', '2006-01-22', 'Christina Lee', 'New York', 'USA',   5.00, 3),
+  (1, 3, '2006-01-22', '2006-01-22', 'Jeff Wilson',   'Las Vegas','USA',   5.00, 3);
+
+-- 2. Buat order_details
+-- product_id 7 = NWTS-8 Curry Sauce, 8 = NWTBGM-19 Chocolate Biscuits Mix
+-- product_id 6 = NWTDFN-7 Dried Pears, 5 = NWTJP-6 Boysenberry Spread
+INSERT INTO order_details (order_id, product_id, quantity, unit_price, discount, status_id)
+VALUES
+  (1, 7, 100.0000, 40.0000, 0, 2),
+  (1, 8,  30.0000,  9.2000, 0, 2),
+  (2, 6,  10.0000, 30.0000, 0, 2),
+  (2, 5,  10.0000, 25.0000, 0, 2),
+  (3, 6,   5.0000, 30.0000, 0, 2);
+```
+
+#### MongoDB Shell (mongosh) — Denormalized
+> Jalankan di **mongosh** — order_details langsung di-embed dalam dokumen order (1 insert, tidak perlu 2 collection).
+
+```javascript
+use northwind
+
+// customer_id "2" = Karen Toh, "3" = Christina Lee, "1" = Jeff Wilson
+// employee_id "1" = Nancy Freehafer, "2" = Andrew Cencini, "3" = Jan Kotas
+// product_id menggunakan product_code sebagai string identifier
+db.orders.insertMany([
+  {
+    customer_id: "2",
+    customer_name: "Karen Toh",
+    employee_id: "1",
+    order_date: new Date("2006-01-15T00:00:00Z"),
+    shipped_date: new Date("2006-01-22T00:00:00Z"),
+    ship_name: "Karen Toh",
+    ship_city: "Las Vegas",
+    ship_country_region: "USA",
+    shipping_fee: 200.5,
+    status_id: NumberInt(3),
+    status_name: "Closed",
+    order_details: [
+      {
+        product_id: "NWTS-8",
+        product_name: "Northwind Traders Curry Sauce",
+        quantity: 100.5,
+        unit_price: 40.5,
+        discount: 0.0,
+        subtotal: 4000.5,
+        status_id: NumberInt(2),
+        status_name: "Invoiced"
+      },
+      {
+        product_id: "NWTBGM-19",
+        product_name: "Northwind Traders Chocolate Biscuits Mix",
+        quantity: 30.5,
+        unit_price: 9.2,
+        discount: 0.0,
+        subtotal: 276.5,
+        status_id: NumberInt(2),
+        status_name: "Invoiced"
+      }
+    ]
+  },
+  {
+    customer_id: "3",
+    customer_name: "Christina Lee",
+    employee_id: "2",
+    order_date: new Date("2006-01-20T00:00:00Z"),
+    shipped_date: new Date("2006-01-22T00:00:00Z"),
+    ship_name: "Christina Lee",
+    ship_city: "New York",
+    ship_country_region: "USA",
+    shipping_fee: 5.5,
+    status_id: NumberInt(3),
+    status_name: "Closed",
+    order_details: [
+      {
+        product_id: "NWTDFN-7",
+        product_name: "Northwind Traders Dried Pears",
+        quantity: 10.5,
+        unit_price: 30.5,
+        discount: 0.0,
+        subtotal: 300.5,
+        status_id: NumberInt(2),
+        status_name: "Invoiced"
+      },
+      {
+        product_id: "NWTJP-6",
+        product_name: "Northwind Traders Boysenberry Spread",
+        quantity: 10.5,
+        unit_price: 25.5,
+        discount: 0.0,
+        subtotal: 250.5,
+        status_id: NumberInt(2),
+        status_name: "Invoiced"
+      }
+    ]
+  },
+  {
+    customer_id: "1",
+    customer_name: "Jeff Wilson",
+    employee_id: "3",
+    order_date: new Date("2006-01-22T00:00:00Z"),
+    shipped_date: new Date("2006-01-22T00:00:00Z"),
+    ship_name: "Jeff Wilson",
+    ship_city: "Las Vegas",
+    ship_country_region: "USA",
+    shipping_fee: 5.5,
+    status_id: NumberInt(3),
+    status_name: "Closed",
+    order_details: [
+      {
+        product_id: "NWTDFN-7",
+        product_name: "Northwind Traders Dried Pears",
+        quantity: 5.5,
+        unit_price: 30.5,
+        discount: 0.0,
+        subtotal: 150.5,
+        status_id: NumberInt(2),
+        status_name: "Invoiced"
+      }
+    ]
+  }
+])
+```
+
+#### Elasticsearch (Postman — Bulk) - DENORMALIZED
+**POST** `https://172.29.88.203:9200/orders/_bulk`
+
+> Body: `raw` → **`Text`** | Header: `Content-Type: application/x-ndjson` | Akhiri body dengan baris kosong (Enter)
+> **Format:** 1 order = 1 dokumen dengan order_details sebagai nested array
+
+```
+{ "index": { "_id": "1" } }
+{ "customer_id": "2", "customer_name": "Karen Toh",    "employee_id": "1", "order_date": "2006-01-15", "shipped_date": "2006-01-22", "ship_city": "Las Vegas", "ship_country_region": "USA", "shipping_fee": 200.00, "status_id": 3, "status_name": "Closed", "order_details": [ { "product_id": "NWTS-8",    "product_name": "Northwind Traders Curry Sauce",            "quantity": 100, "unit_price": 40.00, "discount": 0, "subtotal": 4000.00, "status_id": 2, "status_name": "Invoiced" }, { "product_id": "NWTBGM-19", "product_name": "Northwind Traders Chocolate Biscuits Mix", "quantity":  30, "unit_price":  9.20, "discount": 0, "subtotal":  276.00, "status_id": 2, "status_name": "Invoiced" } ] }
+{ "index": { "_id": "2" } }
+{ "customer_id": "3", "customer_name": "Christina Lee", "employee_id": "2", "order_date": "2006-01-20", "shipped_date": "2006-01-22", "ship_city": "New York",  "ship_country_region": "USA", "shipping_fee":   5.00, "status_id": 3, "status_name": "Closed", "order_details": [ { "product_id": "NWTDFN-7", "product_name": "Northwind Traders Dried Pears",        "quantity": 10, "unit_price": 30.00, "discount": 0, "subtotal": 300.00, "status_id": 2, "status_name": "Invoiced" }, { "product_id": "NWTJP-6",  "product_name": "Northwind Traders Boysenberry Spread", "quantity": 10, "unit_price": 25.00, "discount": 0, "subtotal": 250.00, "status_id": 2, "status_name": "Invoiced" } ] }
+{ "index": { "_id": "3" } }
+{ "customer_id": "1", "customer_name": "Jeff Wilson",   "employee_id": "3", "order_date": "2006-01-22", "shipped_date": "2006-01-22", "ship_city": "Las Vegas", "ship_country_region": "USA", "shipping_fee":   5.00, "status_id": 3, "status_name": "Closed", "order_details": [ { "product_id": "NWTDFN-7", "product_name": "Northwind Traders Dried Pears",        "quantity":  5, "unit_price": 30.00, "discount": 0, "subtotal": 150.00, "status_id": 2, "status_name": "Invoiced" } ] }
+
+```
+
+#### Elasticsearch (curl — alternatif)
+```bash
+curl -k -u elastic:elastic \
+  -X POST "https://172.29.88.203:9200/orders/_bulk" \
+  -H "Content-Type: application/x-ndjson" \
+  --data-binary @- <<'NDJSON'
+{ "index": { "_id": "1" } }
+{ "customer_id": "2", "customer_name": "Karen Toh",    "employee_id": "1", "order_date": "2006-01-15", "ship_city": "Las Vegas", "shipping_fee": 200.00, "status_id": 3, "status_name": "Closed", "order_details": [ { "product_id": "NWTS-8",    "product_name": "Northwind Traders Curry Sauce",            "quantity": 100, "unit_price": 40.00, "discount": 0, "subtotal": 4000.00 }, { "product_id": "NWTBGM-19", "product_name": "Northwind Traders Chocolate Biscuits Mix", "quantity": 30,  "unit_price":  9.20, "discount": 0, "subtotal":  276.00 } ] }
+{ "index": { "_id": "2" } }
+{ "customer_id": "3", "customer_name": "Christina Lee", "employee_id": "2", "order_date": "2006-01-20", "ship_city": "New York",  "shipping_fee":   5.00, "status_id": 3, "status_name": "Closed", "order_details": [ { "product_id": "NWTDFN-7", "product_name": "Northwind Traders Dried Pears",        "quantity": 10,  "unit_price": 30.00, "discount": 0, "subtotal": 300.00 }, { "product_id": "NWTJP-6",  "product_name": "Northwind Traders Boysenberry Spread", "quantity": 10,  "unit_price": 25.00, "discount": 0, "subtotal": 250.00 } ] }
+{ "index": { "_id": "3" } }
+{ "customer_id": "1", "customer_name": "Jeff Wilson",   "employee_id": "3", "order_date": "2006-01-22", "ship_city": "Las Vegas", "shipping_fee":   5.00, "status_id": 3, "status_name": "Closed", "order_details": [ { "product_id": "NWTDFN-7", "product_name": "Northwind Traders Dried Pears",        "quantity":  5,  "unit_price": 30.00, "discount": 0, "subtotal": 150.00 } ] }
+NDJSON
+```
+
+##### Contoh INSERT satu dokumen (Elasticsearch)
+**PUT** `https://localhost:9200/orders/_doc/4`
+
+> Body: `raw` → **`JSON`** | Authorization: Basic Auth (`elastic` / `elastic`)
+
+```json
+{
+  "customer_id": "2",
+  "customer_name": "Karen Toh",
+  "employee_id": "1",
+  "order_date": "2006-02-10",
+  "shipped_date": "2006-02-15",
+  "ship_name": "Karen Toh",
+  "ship_city": "Las Vegas",
+  "ship_country_region": "USA",
+  "shipping_fee": 15.00,
+  "status_id": 3,
+  "status_name": "Closed",
+  "order_details": [
+    {
+      "product_id": "NWTB-1",
+      "product_name": "Northwind Traders Chai",
+      "quantity": 20,
+      "unit_price": 18.00,
+      "discount": 0,
+      "subtotal": 360.00,
+      "status_id": 2,
+      "status_name": "Invoiced"
+    }
+  ]
+}
+```
+
+---
+
+## 7. SELECT + WHERE — Membaca Data
+
+### 7.1 Semua Produk Aktif (discontinued = 0 / false)
+
+#### MySQL
+```sql
+SELECT id, product_code, product_name, category, list_price, standard_cost
+FROM products
+WHERE discontinued = 0
+ORDER BY category, product_name;
+```
+
+#### MongoDB Shell (mongosh)
+```javascript
+use northwind
+
+db.products.find(
+  { discontinued: false },
+  { product_code: 1, product_name: 1, category: 1, list_price: 1, standard_cost: 1 }
+).sort({ category: 1, product_name: 1 })
+```
+
+#### Elasticsearch (Postman)
+**GET** `https://172.29.88.203:9200/products/_search`
+```json
+{
+  "query": { "term": { "discontinued": false } },
+  "sort": [{ "category": "asc" }, { "product_name.keyword": "asc" }]
+}
+```
+
+---
+
+### 7.2 Filter Harga (list_price)
+
+#### MySQL
+```sql
+-- Antara 10 dan 30
+SELECT product_code, product_name, list_price, category
+FROM products
+WHERE list_price BETWEEN 10.00 AND 30.00
+  AND discontinued = 0;
+
+-- Lebih dari 20
+SELECT product_code, product_name, list_price
+FROM products
+WHERE list_price > 20.00;
+
+-- Kurang dari 15
+SELECT product_code, product_name, list_price
+FROM products
+WHERE list_price < 15.00;
+```
+
+#### MongoDB Shell (mongosh)
+```javascript
+use northwind
+
+// Antara 10 dan 30
+db.products.find(
+  { list_price: { $gte: 10.00, $lte: 30.00 }, discontinued: false }
+).sort({ list_price: 1 })
+
+// Lebih dari 20
+db.products.find({ list_price: { $gt: 20.00 } })
+
+// Kurang dari 15
+db.products.find({ list_price: { $lt: 15.00 } })
+```
+
+#### Elasticsearch (Postman)
+```json
+// Antara 10 dan 30
+{
+  "query": {
+    "bool": {
+      "filter": [
+        { "term":  { "discontinued": false } },
+        { "range": { "list_price": { "gte": 10.00, "lte": 30.00 } } }
+      ]
+    }
+  }
+}
+
+// Lebih dari 20
+{ "query": { "range": { "list_price": { "gt": 20.00 } } } }
+
+// Kurang dari 15
+{ "query": { "range": { "list_price": { "lt": 15.00 } } } }
+```
+
+#### Elasticsearch (curl — alternatif)
+```bash
+# Antara 10 dan 30
+curl -k -u elastic:elastic \
+  -X GET "https://172.29.88.203:9200/products/_search" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": {
+      "bool": {
+        "filter": [
+          { "term":  { "discontinued": false } },
+          { "range": { "list_price": { "gte": 10.00, "lte": 30.00 } } }
+        ]
+      }
+    }
+  }'
+
+# Lebih dari 20
+curl -k -u elastic:elastic \
+  -X GET "https://172.29.88.203:9200/products/_search" \
+  -H "Content-Type: application/json" \
+  -d '{ "query": { "range": { "list_price": { "gt": 20.00 } } } }'
+
+# Kurang dari 15
+curl -k -u elastic:elastic \
+  -X GET "https://172.29.88.203:9200/products/_search" \
+  -H "Content-Type: application/json" \
+  -d '{ "query": { "range": { "list_price": { "lt": 15.00 } } } }'
+```
+
+---
+
+### 7.3 Filter Kategori
+
+#### MySQL
+```sql
+-- Satu kategori
+SELECT product_code, product_name, list_price
+FROM products
+WHERE category = 'Beverages';
+
+-- Beberapa kategori sekaligus
+SELECT product_code, product_name, category, list_price
+FROM products
+WHERE category IN ('Beverages', 'Condiments', 'Sauces')
+  AND discontinued = 0;
+```
+
+#### MongoDB Shell (mongosh)
+```javascript
+use northwind
+
+// Satu kategori
+db.products.find({ category: "Beverages" })
+
+// Beberapa kategori
+db.products.find({
+  category: { $in: ["Beverages", "Condiments", "Sauces"] },
+  discontinued: false
+})
+```
+
+#### Elasticsearch (Postman)
+```json
+// Satu kategori
+{ "query": { "term": { "category": "Beverages" } } }
+
+// Beberapa kategori
+{
+  "query": {
+    "bool": {
+      "filter": [
+        { "terms": { "category": ["Beverages", "Condiments", "Sauces"] } },
+        { "term":  { "discontinued": false } }
+      ]
+    }
+  }
+}
+```
+
+---
+
+### 7.4 Pencarian Nama Produk (LIKE / Text Search)
+
+#### MySQL
+```sql
+-- Mengandung kata tertentu
+SELECT product_code, product_name, list_price
+FROM products
+WHERE product_name LIKE '%Dried%';
+
+-- Dimulai dengan 'Northwind'
+SELECT product_code, product_name
+FROM products
+WHERE product_name LIKE 'Northwind%';
+
+-- LIKE + kondisi harga
+SELECT product_code, product_name, list_price, category
+FROM products
+WHERE product_name LIKE '%Cajun%'
+  AND list_price > 20.00;
+```
+
+#### MongoDB Shell (mongosh)
+```javascript
+use northwind
+
+// Mengandung kata (regex, case-insensitive)
+db.products.find({ product_name: { $regex: "Dried", $options: "i" } })
+
+// Dimulai dengan 'Northwind'
+db.products.find({ product_name: { $regex: "^Northwind", $options: "i" } })
+
+// Regex + harga
+db.products.find({
+  product_name: { $regex: "Cajun", $options: "i" },
+  list_price: { $gt: 20.00 }
+})
+```
+
+#### Elasticsearch (Postman)
+```json
+// Full-text match
+{ "query": { "match": { "product_name": "Dried" } } }
+
+// Wildcard — setara LIKE '%Dried%'
+{ "query": { "wildcard": { "product_name.keyword": { "value": "*Dried*" } } } }
+
+// Prefix — setara LIKE 'Northwind%'
+{ "query": { "prefix": { "product_name.keyword": "Northwind" } } }
+
+// Match + filter harga
+{
+  "query": {
+    "bool": {
+      "must":   [ { "match": { "product_name": "Cajun" } } ],
+      "filter": [ { "range": { "list_price": { "gt": 20.00 } } } ]
+    }
+  }
+}
+```
+
+---
+
+### 7.5 Filter Orders berdasarkan Status & Kota
+
+#### MySQL
+```sql
+-- Status Closed (3)
+SELECT o.id, c.company AS customer, o.order_date, o.ship_city, o.shipping_fee
+FROM orders o
+JOIN customers c ON o.customer_id = c.id
+WHERE o.status_id = 3
+ORDER BY o.order_date DESC;
+
+-- Antara dua tanggal + status
+SELECT id, customer_id, order_date, ship_city, status_id
+FROM orders
+WHERE order_date BETWEEN '2006-01-01' AND '2006-03-31'
+  AND status_id IN (2, 3);
+
+-- Kota + shipping fee di atas 10
+SELECT id, ship_name, ship_city, shipping_fee
+FROM orders
+WHERE ship_city = 'Las Vegas'
+  AND shipping_fee > 10.00;
+```
+
+#### MongoDB Shell (mongosh)
+```javascript
+use northwind
+
+// Status Closed
+db.orders.find({ status_id: 3 }).sort({ order_date: -1 })
+
+// Antara tanggal
+db.orders.find({
+  order_date: { $gte: new Date("2006-01-01"), $lte: new Date("2006-03-31") },
+  status_id:  { $in: [2, 3] }
+})
+
+// Kota + shipping fee
+db.orders.find({
+  ship_city:    "Las Vegas",
+  shipping_fee: { $gt: 10.00 }
+})
+```
+
+#### Elasticsearch (Postman) - DENORMALIZED
+```json
+// Status Closed
+{ "query": { "term": { "status_id": 3 } }, "sort": [{ "order_date": "desc" }] }
+
+// Antara tanggal
+{
+  "query": {
+    "bool": {
+      "filter": [
+        { "range": { "order_date": { "gte": "2006-01-01", "lte": "2006-03-31" } } },
+        { "terms": { "status_id": [2, 3] } }
+      ]
+    }
+  }
+}
+
+// Kota + shipping fee
+{
+  "query": {
+    "bool": {
+      "filter": [
+        { "term":  { "ship_city": "Las Vegas" } },
+        { "range": { "shipping_fee": { "gt": 10.00 } } }
+      ]
+    }
+  }
+}
+
+// Query order_details yang ada dalam order (nested query)
+// Cari orders yang memiliki order_detail dengan quantity > 50
+{
+  "query": {
+    "nested": {
+      "path": "order_details",
+      "query": {
+        "bool": {
+          "filter": [
+            { "range": { "order_details.quantity": { "gt": 50 } } }
+          ]
+        }
+      }
+    }
+  }
+}
+```
+
+#### Elasticsearch (curl — alternatif)
+```bash
+# Status Closed
+curl -k -u elastic:elastic -X GET "https://172.29.88.203:9200/orders/_search" \
+  -H "Content-Type: application/json" \
+  -d '{ "query": { "term": { "status_id": 3 } }, "sort": [{ "order_date": "desc" }] }'
+
+# Kota + shipping fee
+curl -k -u elastic:elastic -X GET "https://172.29.88.203:9200/orders/_search" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": {
+      "bool": {
+        "filter": [
+          { "term":  { "ship_city": "Las Vegas" } },
+          { "range": { "shipping_fee": { "gt": 10.00 } } }
+        ]
+      }
+    }
+  }'
+
+# Query nested order_details - quantity > 50
+curl -k -u elastic:elastic -X GET "https://172.29.88.203:9200/orders/_search" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": {
+      "nested": {
+        "path": "order_details",
+        "query": {
+          "range": { "order_details.quantity": { "gt": 50 } }
+        }
+      }
+    }
+  }'
+```
+
+---
+
+### 7.6 Filter Order Details dalam Order (Nested Query)
+
+#### MySQL
+```sql
+-- Detail untuk produk_id = 7
+SELECT od.id, od.order_id, p.product_name, od.quantity, od.unit_price,
+       od.quantity * od.unit_price AS subtotal
+FROM order_details od
+JOIN products p ON od.product_id = p.id
+WHERE od.product_id = 7;
+
+-- Detail dengan diskon > 0
+SELECT id, order_id, product_id, quantity, unit_price, discount
+FROM order_details
+WHERE discount > 0;
+
+-- Detail order tertentu + unit_price di atas 20
+SELECT id, order_id, product_id, quantity, unit_price
+FROM order_details
+WHERE order_id = 30
+  AND unit_price > 20.00;
+```
+
+#### MongoDB Shell (mongosh)
+```javascript
+use northwind
+
+// Produk tertentu
+db.order_details.find({ product_id: "7" })
+
+// Ada diskon
+db.order_details.find({ discount: { $gt: 0 } })
+
+// Order tertentu + unit_price di atas 20
+db.order_details.find({
+  order_id:   "ORDER_ID_30",
+  unit_price: { $gt: 20.00 }
+})
+```
+
+#### Elasticsearch (Postman) - DENORMALIZED (Nested Query)
+```json
+// Cari order yang memiliki product_id = "7" dalam order_details
+{
+  "query": {
+    "nested": {
+      "path": "order_details",
+      "query": {
+        "term": { "order_details.product_id": "7" }
+      }
+    }
+  }
+}
+
+// Cari order yang memiliki diskon > 0 dalam order_details
+{
+  "query": {
+    "nested": {
+      "path": "order_details",
+      "query": {
+        "range": { "order_details.discount": { "gt": 0 } }
+      }
+    }
+  }
+}
+
+// Cari order_id = 30 + unit_price > 20 dalam order_details
+{
+  "query": {
+    "bool": {
+      "filter": [
+        { "term": { "_id": "30" } },
+        {
+          "nested": {
+            "path": "order_details",
+            "query": {
+              "range": { "order_details.unit_price": { "gt": 20.00 } }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+#### Elasticsearch (curl — alternatif)
+```bash
+# Cari order dengan product_id = "7"
+curl -k -u elastic:elastic -X GET "https://172.29.88.203:9200/orders/_search" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": {
+      "nested": {
+        "path": "order_details",
+        "query": {
+          "term": { "order_details.product_id": "7" }
+        }
+      }
+    }
+  }'
+
+# Cari order dengan ada diskon
+curl -k -u elastic:elastic -X GET "https://172.29.88.203:9200/orders/_search" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": {
+      "nested": {
+        "path": "order_details",
+        "query": {
+          "range": { "order_details.discount": { "gt": 0 } }
+        }
+      }
+    }
+  }'
+
+# Cari order 30 + unit_price > 20
+curl -k -u elastic:elastic -X GET "https://172.29.88.203:9200/orders/_search" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": {
+      "bool": {
+        "filter": [
+          { "term": { "_id": "30" } },
+          {
+            "nested": {
+              "path": "order_details",
+              "query": {
+                "range": { "order_details.unit_price": { "gt": 20.00 } }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }'
+```
+
+---
+
+### 7.7 Pencarian Produk berdasarkan Supplier (E-Commerce Style)
+
+> Karena supplier sudah di-embed ke dalam produk (denormalisasi), semua query ini cukup **1 operasi** — tidak perlu JOIN (MySQL) atau `$lookup` (MongoDB) atau multi-index query (Elasticsearch).
+
+| Database | Cara akses field supplier | Query type |
+|----------|--------------------------|------------|
+| MySQL | `JOIN suppliers` | Relasional — butuh FK join |
+| MongoDB | `"suppliers.company"` dot-notation | Native — langsung di dokumen |
+| Elasticsearch | `nested` query | Native — nested field |
+
+#### MySQL
+```sql
+-- Produk dari Supplier D
+SELECT p.product_code, p.product_name, p.list_price, p.category, s.company AS supplier
+FROM products p
+JOIN suppliers s ON FIND_IN_SET(s.id, REPLACE(p.supplier_ids, ';', ',')) > 0
+WHERE s.company = 'Supplier D'
+  AND p.discontinued = 0
+ORDER BY p.list_price;
+
+-- Produk dari supplier di kota tertentu + filter harga
+SELECT p.product_code, p.product_name, p.list_price, s.company, s.city
+FROM products p
+JOIN suppliers s ON FIND_IN_SET(s.id, REPLACE(p.supplier_ids, ';', ',')) > 0
+WHERE s.city = 'Portland'
+  AND p.list_price BETWEEN 10.00 AND 30.00
+  AND p.discontinued = 0;
+
+-- Jumlah produk per supplier (facet)
+SELECT s.company, s.city, COUNT(p.id) AS total_produk
+FROM suppliers s
+JOIN products p ON FIND_IN_SET(s.id, REPLACE(p.supplier_ids, ';', ',')) > 0
+WHERE p.discontinued = 0
+GROUP BY s.id, s.company, s.city
+ORDER BY total_produk DESC;
+```
+
+#### MongoDB Shell (mongosh)
+> Jalankan di **mongosh** — tidak perlu `$lookup`, langsung pakai dot-notation karena supplier sudah embedded.
+
+```javascript
+use northwind
+
+// Produk dari Supplier D — dot-notation langsung ke dalam array
+db.products.find(
+  { "suppliers.company": "Supplier D", discontinued: false },
+  { product_code: 1, product_name: 1, list_price: 1, category: 1, "suppliers.company": 1 }
+).sort({ list_price: 1 })
+
+// Produk dari supplier kota Portland + filter harga
+db.products.find({
+  "suppliers.city": "Portland",
+  list_price: { $gte: 10.00, $lte: 30.00 },
+  discontinued: false
+})
+
+// Hitung produk per supplier (aggregation — $unwind array suppliers dulu)
+db.products.aggregate([
+  { $unwind: "$suppliers" },
+  { $match: { discontinued: false } },
+  { $group: { _id: { company: "$suppliers.company", city: "$suppliers.city" }, total: { $sum: 1 } } },
+  { $sort: { total: -1 } }
+])
+```
+
+> **Kenapa tanpa `$lookup`?** Karena supplier sudah ada di dalam dokumen produk — MongoDB bisa langsung query field `suppliers.company` dan `suppliers.city` menggunakan index yang sudah dibuat di section 2.3.
+
+#### Elasticsearch (Postman)
+
+**GET** `https://172.29.88.203:9200/products/_search`
+
+```json
+// Cari produk dari supplier tertentu (nested query)
+{
+  "query": {
+    "nested": {
+      "path": "suppliers",
+      "query": {
+        "match": { "suppliers.company": "Supplier D" }
+      }
+    }
+  }
+}
+```
+
+```json
+// Produk dari supplier kota Portland + harga 10–30 (search bar e-commerce)
+{
+  "query": {
+    "bool": {
+      "filter": [
+        { "term":  { "discontinued": false } },
+        { "range": { "list_price": { "gte": 10.00, "lte": 30.00 } } },
+        {
+          "nested": {
+            "path": "suppliers",
+            "query": { "term": { "suppliers.city": "Portland" } }
+          }
+        }
+      ]
+    }
+  },
+  "sort": [ { "list_price": "asc" } ]
+}
+```
+
+```json
+// Full-text search nama produk + filter kategori (seperti search bar + sidebar filter)
+{
+  "query": {
+    "bool": {
+      "must":   [ { "match": { "product_name": "Traders" } } ],
+      "filter": [
+        { "terms": { "category": ["Beverages", "Condiments"] } },
+        { "term":  { "discontinued": false } }
+      ]
+    }
+  },
+  "sort": [ { "list_price": "asc" } ]
+}
+```
+
+```json
+// Aggregation: hitung produk per supplier (facet filter sidebar)
+{
+  "size": 0,
+  "aggs": {
+    "per_supplier": {
+      "nested": { "path": "suppliers" },
+      "aggs": {
+        "nama_supplier": {
+          "terms": { "field": "suppliers.company.keyword" }
+        }
+      }
+    }
+  }
+}
+```
+
+#### Elasticsearch (curl — alternatif)
+```bash
+# Cari produk dari Supplier D
+curl -k -u elastic:elastic \
+  -X GET "https://172.29.88.203:9200/products/_search" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": {
+      "nested": {
+        "path": "suppliers",
+        "query": { "match": { "suppliers.company": "Supplier D" } }
+      }
+    }
+  }'
+
+# Produk supplier kota Portland + harga 10–30
+curl -k -u elastic:elastic \
+  -X GET "https://172.29.88.203:9200/products/_search" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": {
+      "bool": {
+        "filter": [
+          { "term":  { "discontinued": false } },
+          { "range": { "list_price": { "gte": 10.00, "lte": 30.00 } } },
+          {
+            "nested": {
+              "path": "suppliers",
+              "query": { "term": { "suppliers.city": "Portland" } }
+            }
+          }
+        ]
+      }
+    },
+    "sort": [{ "list_price": "asc" }]
+  }'
+
+# Aggregation jumlah produk per supplier
+curl -k -u elastic:elastic \
+  -X GET "https://172.29.88.203:9200/products/_search" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "size": 0,
+    "aggs": {
+      "per_supplier": {
+        "nested": { "path": "suppliers" },
+        "aggs": {
+          "nama_supplier": {
+            "terms": { "field": "suppliers.company.keyword" }
+          }
+        }
+      }
+    }
+  }'
+```
+
+---
+
+### 7.8 Pencarian Orders + Order Details (Denormalized — MongoDB & Elasticsearch)
+
+> Karena `order_details` sudah di-embed dalam `orders`, semua query di bawah ini cukup **1 operasi** tanpa JOIN.
+
+#### MySQL
+```sql
+-- Semua order beserta detail produknya (JOIN biasa)
+SELECT o.id, o.order_date, o.ship_city, o.status_id,
+       od.product_id, od.quantity, od.unit_price,
+       od.quantity * od.unit_price AS subtotal
+FROM orders o
+JOIN order_details od ON od.order_id = o.id
+WHERE o.status_id = 3
+ORDER BY o.order_date DESC;
+
+-- Order yang berisi produk tertentu
+SELECT DISTINCT o.id, o.customer_id, o.order_date, o.ship_city
+FROM orders o
+JOIN order_details od ON od.order_id = o.id
+WHERE od.product_id = 7;
+
+-- Order dengan total item > 50 (quantity dalam satu order)
+SELECT o.id, o.ship_city, SUM(od.quantity) AS total_qty
+FROM orders o
+JOIN order_details od ON od.order_id = o.id
+GROUP BY o.id, o.ship_city
+HAVING SUM(od.quantity) > 50;
+```
+
+#### MongoDB Shell (mongosh)
+> Jalankan di **mongosh** — query langsung ke embedded `order_details` dengan dot-notation.
+
+```javascript
+use northwind
+
+// Order berstatus Closed dengan semua detail-nya
+db.orders.find(
+  { status_id: 3 },
+  { customer_name: 1, order_date: 1, ship_city: 1, shipping_fee: 1, order_details: 1 }
+).sort({ order_date: -1 })
+
+// Order yang mengandung produk tertentu (cari dalam embedded array)
+db.orders.find({ "order_details.product_id": "7" })
+
+// Order dari kota Las Vegas + shipping fee > 10
+db.orders.find({
+  ship_city:    "Las Vegas",
+  shipping_fee: { $gt: 10.00 }
+})
+
+// Order dengan quantity produk > 50 dalam satu item (filter dalam array)
+db.orders.find({
+  "order_details.quantity": { $gt: 50 }
+})
+
+// Aggregation: total subtotal per order
+db.orders.aggregate([
+  { $match: { status_id: 3 } },
+  { $project: {
+      customer_name: 1,
+      order_date: 1,
+      ship_city: 1,
+      total_order: { $sum: "$order_details.subtotal" }
+  }},
+  { $sort: { total_order: -1 } }
+])
+
+// Aggregation: total penjualan per produk lintas semua order
+db.orders.aggregate([
+  { $unwind: "$order_details" },
+  { $group: {
+      _id: { product_id: "$order_details.product_id", product_name: "$order_details.product_name" },
+      total_qty:  { $sum: "$order_details.quantity" },
+      total_nilai: { $sum: "$order_details.subtotal" }
+  }},
+  { $sort: { total_nilai: -1 } }
+])
+```
+
+#### Elasticsearch (Postman)
+
+**GET** `https://172.29.88.203:9200/orders/_search`
+
+```json
+// Order berstatus Closed
+{
+  "query": { "term": { "status_id": 3 } },
+  "sort": [ { "order_date": "desc" } ]
+}
+```
+
+```json
+// Order yang mengandung produk tertentu (nested query)
+{
+  "query": {
+    "nested": {
+      "path": "order_details",
+      "query": { "term": { "order_details.product_id": "7" } }
+    }
+  }
+}
+```
+
+```json
+// Order dari kota Las Vegas + shipping fee > 10
+{
+  "query": {
+    "bool": {
+      "filter": [
+        { "term":  { "ship_city": "Las Vegas" } },
+        { "range": { "shipping_fee": { "gt": 10.00 } } }
+      ]
+    }
+  }
+}
+```
+
+```json
+// Aggregation: total subtotal per order (sum dari nested field)
+{
+  "size": 10,
+  "query": { "term": { "status_id": 3 } },
+  "aggs": {
+    "total_per_order": {
+      "nested": { "path": "order_details" },
+      "aggs": {
+        "total_nilai": { "sum": { "field": "order_details.subtotal" } }
+      }
+    }
+  }
+}
+```
+
+```json
+// Aggregation: total penjualan per produk lintas semua order
+{
+  "size": 0,
+  "aggs": {
+    "per_produk": {
+      "nested": { "path": "order_details" },
+      "aggs": {
+        "group_produk": {
+          "terms": { "field": "order_details.product_id" },
+          "aggs": {
+            "total_qty":   { "sum": { "field": "order_details.quantity" } },
+            "total_nilai": { "sum": { "field": "order_details.subtotal" } }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+---
+
+## 8. UPDATE — Memperbarui Data
+
+### 8.1 Update Harga Produk
+
+#### MySQL
+```sql
+-- Update list_price satu produk
+UPDATE products
+SET list_price = 20.00
+WHERE product_code = 'NWTB-1';
+
+-- Update beberapa field sekaligus
+UPDATE products
+SET list_price    = 25.00,
+    standard_cost = 18.00,
+    reorder_level = 15
+WHERE product_code = 'NWTCO-3';
+
+-- Naikkan harga semua produk Beverages 5%
+UPDATE products
+SET list_price = list_price * 1.05
+WHERE category = 'Beverages'
+  AND discontinued = 0;
+```
+
+#### MongoDB Shell (mongosh)
+> MongoDB lokal tidak punya REST API — jalankan perintah ini di **mongosh** (terminal), bukan Postman.
+
+```javascript
+use northwind
+
+// Update satu produk
+db.products.updateOne(
+  { product_code: "NWTB-1" },
+  { $set: { list_price: 20.00 } }
+)
+
+// Update beberapa field
+db.products.updateOne(
+  { product_code: "NWTCO-3" },
+  { $set: { list_price: 25.00, standard_cost: 18.00, reorder_level: 15 } }
+)
+
+// Naikkan semua Beverages 5%
+db.products.updateMany(
+  { category: "Beverages", discontinued: false },
+  { $mul: { list_price: 1.05 } }
+)
+```
+
+#### Elasticsearch (Postman)
+
+**POST** `https://172.29.88.203:9200/products/_update/1`
+```json
+{
+  "doc": { "list_price": 20.00 }
+}
+```
+
+**POST** `https://172.29.88.203:9200/products/_update/3`
+```json
+{
+  "doc": {
+    "list_price":    25.00,
+    "standard_cost": 18.00,
+    "reorder_level": 15
+  }
+}
+```
+
+**POST** `https://172.29.88.203:9200/products/_update_by_query`
+```json
+{
+  "script": {
+    "source": "ctx._source.list_price = ctx._source.list_price * 1.05",
+    "lang": "painless"
+  },
+  "query": {
+    "bool": {
+      "filter": [
+        { "term": { "category": "Beverages" } },
+        { "term": { "discontinued": false } }
+      ]
+    }
+  }
+}
+```
+
+---
+
+### 8.2 Update Status Order
+
+#### MySQL
+```sql
+-- Update status satu order menjadi Shipped
+UPDATE orders
+SET status_id    = 2,
+    shipped_date = NOW()
+WHERE id = 30;
+
+-- Update semua order 'New' yang sudah lebih dari 7 hari jadi Invoiced
+UPDATE orders
+SET status_id = 1
+WHERE status_id = 0
+  AND order_date < DATE_SUB(NOW(), INTERVAL 7 DAY);
+```
+
+#### MongoDB Shell (mongosh)
+> Jalankan di **mongosh** — MongoDB tidak bisa diakses via Postman/curl.
+
+```javascript
+use northwind
+
+// Update satu order — ganti ID_ORDER_30 dengan _id asli dari hasil insert
+db.orders.updateOne(
+  { _id: ObjectId("ID_ORDER_30") },
+  { $set: { status_id: 2, status_name: "Shipped", shipped_date: new Date() } }
+)
+
+// Batch update: semua order berstatus New (0) yang lebih dari 7 hari → Invoiced
+db.orders.updateMany(
+  { status_id: 0, order_date: { $lt: new Date(Date.now() - 7*24*60*60*1000) } },
+  { $set: { status_id: 1, status_name: "Invoiced" } }
+)
+```
+
+#### Elasticsearch (Postman)
+
+**POST** `https://172.29.88.203:9200/orders/_update/30`
+```json
+{
+  "doc": { "status_id": 2, "status_name": "Shipped", "shipped_date": "2006-01-22" }
+}
+```
+
+**POST** `https://172.29.88.203:9200/orders/_update_by_query`
+```json
+{
+  "script": {
+    "source": "ctx._source.status_id = 1; ctx._source.status_name = 'Invoiced'",
+    "lang": "painless"
+  },
+  "query": {
+    "bool": {
+      "filter": [
+        { "term":  { "status_id": 0 } },
+        { "range": { "order_date": { "lte": "now-7d" } } }
+      ]
+    }
+  }
+}
+```
+
+---
+
+### 8.3 Update Discontinue Produk
+
+#### MySQL
+```sql
+-- Discontinue satu produk
+UPDATE products
+SET discontinued = 1
+WHERE product_code = 'NWTB-1';
+
+-- Discontinue semua produk kategori tertentu
+UPDATE products
+SET discontinued = 1
+WHERE category = 'Baked Goods & Mixes'
+  AND list_price < 10.00;
+```
+
+#### MongoDB Shell (mongosh)
+> Jalankan di **mongosh** — MongoDB tidak bisa diakses via Postman/curl.
+
+```javascript
+use northwind
+
+// Discontinue satu produk
+db.products.updateOne(
+  { product_code: "NWTB-1" },
+  { $set: { discontinued: true } }
+)
+
+// Discontinue semua produk berdasarkan kondisi
+db.products.updateMany(
+  { category: "Baked Goods & Mixes", list_price: { $lt: 10.00 } },
+  { $set: { discontinued: true } }
+)
+```
+
+#### Elasticsearch (Postman)
+
+**POST** `https://172.29.88.203:9200/products/_update/1`
+```json
+{ "doc": { "discontinued": true } }
+```
+
+**POST** `https://172.29.88.203:9200/products/_update_by_query`
+```json
+{
+  "script": { "source": "ctx._source.discontinued = true", "lang": "painless" },
+  "query": {
+    "bool": {
+      "filter": [
+        { "term":  { "category": "Baked Goods & Mixes" } },
+        { "range": { "list_price": { "lt": 10.00 } } }
+      ]
+    }
+  }
+}
+```
+
+---
+
+## 9. DELETE — Menghapus Data
+
+### 9.1 Delete Produk
+
+#### MySQL
+```sql
+-- Hard delete satu produk
+-- (Pastikan tidak ada referensi di order_details!)
+DELETE FROM products
+WHERE product_code = 'NWTB-99';
+
+-- Soft delete (lebih aman — tandai discontinued saja)
+UPDATE products
+SET discontinued = 1
+WHERE product_code = 'NWTB-1';
+
+-- Hapus semua produk discontinued tanpa riwayat order
+DELETE FROM products
+WHERE discontinued = 1
+  AND id NOT IN (
+    SELECT DISTINCT product_id FROM order_details
+    WHERE product_id IS NOT NULL
+  );
+```
+
+#### MongoDB Shell (mongosh)
+> Jalankan di **mongosh** — MongoDB tidak bisa diakses via Postman/curl.
+
+```javascript
+use northwind
+
+// Hard delete satu produk
+db.products.deleteOne({ product_code: "NWTB-99" })
+
+// Soft delete (rekomendasi — lebih aman)
+db.products.updateOne(
+  { product_code: "NWTB-1" },
+  { $set: { discontinued: true } }
+)
+
+// Hard delete semua yang discontinued dan tidak ada di order_details
+const usedProductIds = db.order_details.distinct("product_id")
+db.products.deleteMany({
+  discontinued: true,
+  product_code: { $nin: usedProductIds }
+})
+```
+
+#### Elasticsearch (Postman)
+
+**DELETE** `https://172.29.88.203:9200/products/_doc/99`
+
+Soft delete via update:
+**POST** `https://172.29.88.203:9200/products/_update/1`
+```json
+{ "doc": { "discontinued": true } }
+```
+
+Delete by query — hapus produk discontinued:
+**POST** `https://172.29.88.203:9200/products/_delete_by_query`
+```json
+{
+  "query": {
+    "bool": {
+      "filter": [
+        { "term":  { "discontinued": true } },
+        { "range": { "list_price":   { "lt": 5.00 } } }
+      ]
+    }
+  }
+}
+```
+
+---
+
+### 9.2 Delete Order Details
+
+#### MySQL
+```sql
+-- Hapus satu baris detail
+DELETE FROM order_details WHERE id = 27;
+
+-- Hapus semua detail dari satu order
+DELETE FROM order_details WHERE order_id = 30;
+
+-- Hapus detail dengan status None (0) dan diskon 0 dari order sudah Closed
+DELETE od
+FROM order_details od
+JOIN orders o ON od.order_id = o.id
+WHERE od.status_id = 0
+  AND od.discount   = 0
+  AND o.status_id   = 3;
+```
+
+#### MongoDB Shell (mongosh)
+> Jalankan di **mongosh** — MongoDB tidak bisa diakses via Postman/curl.
+
+```javascript
+use northwind
+
+// Hapus satu detail berdasarkan _id
+db.order_details.deleteOne({ _id: ObjectId("ID_DETAIL") })
+
+// Hapus semua detail dari satu order
+db.order_details.deleteMany({ order_id: "ORDER_ID_30" })
+
+// Hapus detail dengan status None dan tanpa diskon
+db.order_details.deleteMany({
+  status_id: 0,
+  discount:  0
+})
+```
+
+#### Elasticsearch (Postman)
+
+Hapus satu:
+**DELETE** `https://172.29.88.203:9200/order_details/_doc/27`
+
+Hapus semua detail order 30:
+**POST** `https://172.29.88.203:9200/order_details/_delete_by_query`
+```json
+{ "query": { "term": { "order_id": "30" } } }
+```
+
+Hapus berdasarkan kondisi:
+**POST** `https://172.29.88.203:9200/order_details/_delete_by_query`
+```json
+{
+  "query": {
+    "bool": {
+      "filter": [
+        { "term": { "status_id": 0 } },
+        { "term": { "discount":  0 } }
+      ]
+    }
+  }
+}
+```
+
+---
+
+## 10. Tabel Referensi Operator WHERE
+
+| Kondisi | MySQL | MongoDB Shell (mongosh) | Elasticsearch (Postman) |
+|---------|-------|--------------------------|-------------------------|
+| Sama dengan | `field = nilai` | `{ "field": nilai }` | `"term": { "field": nilai }` |
+| Tidak sama | `field != nilai` | `{ "field": { "$ne": nilai } }` | `"must_not": [{ "term": {} }]` |
+| Lebih besar | `field > nilai` | `{ "field": { "$gt": nilai } }` | `"range": { "field": { "gt": nilai } }` |
+| Lebih kecil | `field < nilai` | `{ "field": { "$lt": nilai } }` | `"range": { "field": { "lt": nilai } }` |
+| ≥ | `field >= nilai` | `{ "field": { "$gte": nilai } }` | `"range": { "field": { "gte": nilai } }` |
+| ≤ | `field <= nilai` | `{ "field": { "$lte": nilai } }` | `"range": { "field": { "lte": nilai } }` |
+| Antara | `BETWEEN a AND b` | `{ "field": { "$gte": a, "$lte": b } }` | `"range": { "field": { "gte": a, "lte": b } }` |
+| Dalam list | `IN (a, b, c)` | `{ "field": { "$in": [a,b,c] } }` | `"terms": { "field": [a,b,c] }` |
+| Tidak dalam | `NOT IN (...)` | `{ "field": { "$nin": [...] } }` | `"must_not": [{ "terms": {} }]` |
+| Mengandung | `LIKE '%teks%'` | `{ "field": { "$regex": "teks", "$options": "i" } }` | `"match": { "field": "teks" }` |
+| Dimulai | `LIKE 'teks%'` | `{ "field": { "$regex": "^teks" } }` | `"prefix": { "field": "teks" }` |
+| IS NULL | `field IS NULL` | `{ "field": null }` | `"must_not": [{ "exists": { "field": "..." } }]` |
+| IS NOT NULL | `field IS NOT NULL` | `{ "field": { "$ne": null } }` | `"exists": { "field": "..." }` |
+| AND | `WHERE a AND b` | `{ condisi_a, condisi_b }` (implisit) | `"must": [condisi_a, condisi_b]` |
+| OR | `WHERE a OR b` | `{ "$or": [condisi_a, condisi_b] }` | `"should": [condisi_a, condisi_b]` |
+| NOT | `WHERE NOT ...` | `{ "$not": { ... } }` | `"must_not": [...]` |
+
+---
+
+### Ringkasan Tools per Database
+
+| Database | IDE Query | GUI Gratis |
+|----------|-----------|------------|
+| MySQL | **DBeaver** / **SQLyog** | DBeaver Community |
+| MongoDB | **mongosh** (MongoDB Shell) | `mongosh "mongodb://host:27017"` |
+| Elasticsearch | **Postman** / **curl** | Kibana Dev Tools |
+
+---
+
+> **Sumber skema:** MySQL Northwind `127.0.0.1:3306` — dibaca langsung dari database.  
+> **Elasticsearch:** `https://172.29.88.203:9200` · **MongoDB:** `mongodb://172.29.88.203:27017/northwind`

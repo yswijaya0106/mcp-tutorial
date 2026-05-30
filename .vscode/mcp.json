@@ -1,0 +1,58 @@
+{
+  "servers": {
+    "mongodb-store": {
+      "type": "stdio",
+      "command": "mongodb-mcp-server",
+      "env": {
+        "MDB_MCP_CONNECTION_STRING": "mongodb://172.29.88.203:27017/northwind"
+      }
+    },
+    "mysql-store": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@benborla29/mcp-server-mysql"],
+      "env": {
+        "MYSQL_HOST": "127.0.0.1",
+        "MYSQL_PORT": "3306",
+        "MYSQL_USER": "root",
+        "MYSQL_PASS": "",
+        "MYSQL_DB": "northwind",
+        "ALLOW_INSERT_OPERATION": "true",
+        "ALLOW_UPDATE_OPERATION": "true",
+        "ALLOW_DELETE_OPERATION": "true"
+      }
+    },
+    "mysql-products": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@benborla29/mcp-server-mysql"],
+      "env": {
+        "MYSQL_HOST": "127.0.0.1",
+        "MYSQL_PORT": "3306",
+        "MYSQL_USER": "root",
+        "MYSQL_PASS": "",
+        "MYSQL_DB": "northwind",
+        "ALLOW_INSERT_OPERATION": "true",
+        "ALLOW_UPDATE_OPERATION": "true",
+        "ALLOW_DELETE_OPERATION": "true"
+      }
+    },
+    "mongodb-products": {
+      "type": "stdio",
+      "command": "mongodb-mcp-server",
+      "env": {
+        "MDB_MCP_CONNECTION_STRING": "mongodb://172.29.88.203:27017/northwind"
+      }
+    },
+    "elasticsearch-products": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@elastic/mcp-server-elasticsearch"],
+      "env": {
+        "ELASTICSEARCH_URL": "https://172.29.88.203:9200",
+        "ELASTICSEARCH_USERNAME": "elastic",
+        "ELASTICSEARCH_PASSWORD": "elastic"
+      }
+    }
+  }
+}
